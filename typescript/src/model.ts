@@ -1,0 +1,103 @@
+import type { MeasureMemoryMode } from "node:vm";
+import { z } from "zod";
+
+export interface Tool<TState, TSchema extends z.ZodTypeAny = z.ZodTypeAny> {
+  name: string;
+  description: string;
+  schema: TSchema; // validates the parameters
+  // Reducer: validated parameters + previous state in, complete new state out.
+  run(params: z.infer<TSchema>, state: TState): Promise<TState>;
+}
+
+export interface Persona<TState> {
+  name: string;
+  // Shown to other personas, written as "switch to me if you want X".
+  shortDescription(state: TState): Promise<string>
+  // Full prompt while this persona is active; built from the current state.
+  longDescription(state: TState): Promise<string>
+  tools: Tool<TState>[]; // tools allowed while this persona is active
+  // Optional helper, called from updateHistory. Not a step of the loop.
+  concludeLoop?(input: {
+    state: TState;
+    toolResults: readonly ToolResult[];
+  }): LoopConclusion;
+}
+
+
+export type Role = "system" | "user" | "assistant" | "tool";
+
+export type ToolCall = { id: string; name: string; args: unknown; role: Role };
+export type ToolResult = {
+  toolCallId: string;
+  result: unknown;
+  name: string;
+  args: unknown;
+};
+
+export type MessageBase = {
+  id: string;          // unique per message
+  persona: string;     // name of the persona that produced it
+  loop: number;        // loop that produced it
+};
+
+export type Message = MessageBase & (
+  | { role: "system" | "user"; content: string }
+  | { role: "assistant"; toolCalls: ToolCall[] }
+  | { role: "tool"; toolResult: ToolResult } // the result of one tool call; carries the toolCallId it answers
+);
+
+// Persona feedback on a finished loop; either comment may be absent.
+export type LoopConclusion = {
+  toolCallsComment?: string;     // were the tool calls proper?
+  stateChangesComment?: string;  // are the state changes valid, and what remains?
+}
+
+// Framework level: one set for all personas, each function receives the
+// current persona so the developer can branch on it.
+export interface FlowControl<TState> {
+  // 1. Build the messages sent to the LLM. Does not touch the history.
+  composeMessages(input: {
+    history: readonly Message[];
+    persona: Readonly<Persona<TState>>;
+    state: Readonly<TState>;
+  }): Message[];
+
+  // 2. Guardrail: modify, filter out or block tool calls (human in the loop).
+  //    Returns the final tool calls to run.
+  guardrail(input: {
+    toolCalls: readonly ToolCall[];
+    persona: Readonly<Persona<TState>>;
+    state: Readonly<TState>;
+  }): Promise<ToolCall[]>;
+
+  // 3. Last function: returns the new history, which replaces the old one.
+  //    It may call composedPersona.concludeLoop(...) for optional feedback.
+  updateHistory(input: {
+    history: readonly Message[];      // untouched since the start of the loop
+    llmMessages: readonly Message[];  // what was sent to the LLM
+    loopMessages: readonly Message[]; // this loop, chronological: assistant message
+                                      // with the final tool calls, then tool results
+    composedPersona: Readonly<Persona<TState>>; // persona used to compose this loop
+    currentPersona: Readonly<Persona<TState>>;  // may have been changed by a tool
+    state: Readonly<TState>;          // after the tools have run
+  }): Message[];
+};
+
+export type RunnerConfig<T> = {
+    flowControl: FlowControl<T>
+    personas: Persona<T>[]
+    llModelsByPersona: Record<string, LLModelWrapper>
+    initialState: T
+    initialPersona: Persona<T>
+}
+
+export interface LLModelWrapper {
+    invoke(messages: Message[]): Promise<Message>
+}
+
+export abstract class Runner<T> {
+    constructor(protected readonly runnerConfig: RunnerConfig<T>){
+
+    }
+    abstract run(personaId: string, initialState: T, firstUserQuery: Message): Promise<T>
+}
