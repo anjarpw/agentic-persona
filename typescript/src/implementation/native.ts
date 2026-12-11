@@ -12,6 +12,7 @@ type NativeRunnerState<T> = {
     currentState: T
     firstUserQuery: UserMessage
     historicalMessages: Message[]
+    loop: number // current loop, counted from 1; the user query is loop 0
 }
 
 export class NativeRunner<T> extends BaseRunner<T> {
@@ -32,7 +33,8 @@ export class NativeRunner<T> extends BaseRunner<T> {
             currentPersona,
             currentState: initialState,
             firstUserQuery: userQuery,
-            historicalMessages: []
+            historicalMessages: [],
+            loop: 0
         }
         return await this.runLoop()
     }
@@ -111,8 +113,8 @@ export class NativeRunner<T> extends BaseRunner<T> {
         }
         const persona = this.nativeRunnerState.currentPersona.name
         const reply = await model.invoke(messagesForLlm, tools)
-        // The model wrapper can't know which persona is active, so stamp it here.
-        return { ...reply, persona }
+        // The model wrapper can't know the active persona or loop number, so stamp them here.
+        return { ...reply, persona, loop: this.nativeRunnerState.loop }
     }
     async composeMessagesForLlm(): Promise<Message[]> {
         if(!this.nativeRunnerState){
@@ -134,6 +136,7 @@ export class NativeRunner<T> extends BaseRunner<T> {
         const runnerState = this.nativeRunnerState
         let repeatingCondition = () => true
         while(repeatingCondition()){
+            runnerState.loop++
             // compose messages
             let composedPersona = this.nativeRunnerState.currentPersona
             const tools = await this.getAvailableTools(composedPersona, runnerState.currentState, (target) => {
