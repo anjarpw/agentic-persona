@@ -89,6 +89,7 @@ export interface FlowControl<TState> {
 };
 
 export type RunnerConfig<T> = {
+    // Asked only about replies with tool calls; a reply without any always ends the run.
     isTerminatingCondition(reply: ToolCall[], currentState: T): boolean;
     flowControl: FlowControl<T>
     personas: Persona<T>[]

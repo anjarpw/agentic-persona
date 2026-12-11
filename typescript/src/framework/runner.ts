@@ -43,6 +43,11 @@ export type RunnerArgs<T> = {
     maxLoop: number
 }
 
+export type RunnerResult<T> = {
+    state: T
+    reply: string // text of the last reply, "" when it only called tools
+}
+
 export abstract class BaseRunner<T> {
 
 
@@ -67,7 +72,7 @@ export abstract class BaseRunner<T> {
     return [...persona.tools, await generateSwitchPersonaTool(targets, state, onSwitch)]
   }
 
-  abstract run(args: RunnerArgs<T>): Promise<T>
+  abstract run(args: RunnerArgs<T>): Promise<RunnerResult<T>>
 }
 
 function validateConfig<T>(cfg: RunnerConfig<T>) {

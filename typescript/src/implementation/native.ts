@@ -1,6 +1,6 @@
 import { compose } from "node:stream";
 import type { AssistantMessage, Message, Persona, Tool, ToolCall, ToolMessage, ToolOutcome, UserMessage } from "../framework/model.js";
-import { BaseRunner, type RunnerArgs } from "../framework/runner.js";
+import { BaseRunner, type RunnerArgs, type RunnerResult } from "../framework/runner.js";
 import { error } from "node:console";
 import { prettifyError } from "zod";
 import type { $ZodTypeInternals } from "zod/v4/core";
@@ -19,7 +19,7 @@ type NativeRunnerState<T> = {
 
 export class NativeRunner<T> extends BaseRunner<T> {
     protected nativeRunnerState: NativeRunnerState<T> | null = null
-    override async run(args: RunnerArgs<T>): Promise<T> {
+    override async run(args: RunnerArgs<T>): Promise<RunnerResult<T>> {
         const { personaName, initialState, firstUserQuery, maxLoop } = args
         const currentPersona = this.getPersona(personaName)
         if (!currentPersona) {
@@ -139,7 +139,7 @@ export class NativeRunner<T> extends BaseRunner<T> {
 
     }
 
-    private async runLoop(maxLoop: number): Promise<T> {
+    private async runLoop(maxLoop: number): Promise<RunnerResult<T>> {
         if (!this.nativeRunnerState) {
             throw new Error(`The native runner state must be instantiated first`)
         }
@@ -165,8 +165,9 @@ export class NativeRunner<T> extends BaseRunner<T> {
             const recordedReply: AssistantMessage = { ...refinedReply, toolCalls: [...refinedReply.toolCalls, ...blockedCalls] }
             this.updateMessageHistory(composedPersona, llmMessages, [recordedReply, ...invokedMessages, ...blockedMessages])
             // Checked after the tools have run, so the final reply's calls take effect too.
-            if (this.runnerConfig.isTerminatingCondition(reply.toolCalls, runnerState.currentState)) {
-                return runnerState.currentState
+            // A reply without tool calls is an answer in words, which always ends the run.
+            if (reply.toolCalls.length === 0 || this.runnerConfig.isTerminatingCondition(reply.toolCalls, runnerState.currentState)) {
+                return { state: runnerState.currentState, reply: reply.content }
             }
         }
         throw new Error(`Reached the maximum of ${maxLoop} loops without terminating`)
