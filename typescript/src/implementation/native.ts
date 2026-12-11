@@ -4,7 +4,7 @@ import { BaseRunner, type FollowUpArgs, type RunnerArgs, type RunnerResult } fro
 import { error } from "node:console";
 import { prettifyError } from "zod";
 import type { $ZodTypeInternals } from "zod/v4/core";
-import { generateUUID, toDict } from "../helper.js";
+import { generateUUID, toDict } from "../framework/helper.js";
 
 
 type NativeRunnerState<T> = {
