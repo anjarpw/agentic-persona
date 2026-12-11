@@ -1,5 +1,5 @@
-import type { LoopConclusion, ToolResult, Tool, Persona } from "./model.js";
-import { generateTool } from "./generateTool.js";
+import type { LoopConclusion, ToolResult, Tool, Persona } from "./framework/model.js";
+import { generateTool } from "./framework/runner.js";
 import { z } from "zod";
 
 type MyState = {}

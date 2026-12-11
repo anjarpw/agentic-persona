@@ -27,9 +27,13 @@ export interface Persona<TState> {
 export type Role = "system" | "user" | "assistant" | "tool";
 
 export type ToolCall = { id: string; name: string; args: unknown; role: Role };
+export type ToolOutcome =
+  | { status: "success"; output?: unknown }
+  | { status: "failed"; error: string };
+
 export type ToolResult = {
   toolCallId: string;
-  result: unknown;
+  result: ToolOutcome;
   name: string;
   args: unknown;
 };
@@ -75,7 +79,7 @@ export interface FlowControl<TState> {
   updateHistory(input: {
     history: readonly Message[];      // untouched since the start of the loop
     llmMessages: readonly Message[];  // what was sent to the LLM
-    loopMessages: readonly Message[]; // this loop, chronological: assistant message
+    generatedMessagesForThisSingleLoop: readonly Message[]; // this loop, chronological: assistant message
                                       // with the final tool calls, then tool results
     composedPersona: Readonly<Persona<TState>>; // persona used to compose this loop
     currentPersona: Readonly<Persona<TState>>;  // may have been changed by a tool
@@ -84,20 +88,13 @@ export interface FlowControl<TState> {
 };
 
 export type RunnerConfig<T> = {
+    isTerminatingCondition<T>(reply: ToolCall[], currentState: T): boolean;
     flowControl: FlowControl<T>
     personas: Persona<T>[]
     llModelsByPersona: Record<string, LLModelWrapper>
-    initialState: T
-    initialPersona: Persona<T>
 }
 
 export interface LLModelWrapper {
-    invoke(messages: Message[]): Promise<Message>
+    invoke<T>(messages: Message[], tools: Tool<T>[]): Promise<Message & {role: "assistant"}>
 }
 
-export abstract class Runner<T> {
-    constructor(protected readonly runnerConfig: RunnerConfig<T>){
-
-    }
-    abstract run(personaId: string, initialState: T, firstUserQuery: Message): Promise<T>
-}
