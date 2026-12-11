@@ -204,13 +204,13 @@ export function createWeatherConfig(model: LLModelWrapper): RunnerConfig<Weather
         isTerminatingCondition: (reply, state) =>
             isComplete(state) && reply.some(call => FINISHING_TOOLS.includes(call.name)),
         flowControl: {
-            composeMessages: async ({ firstUserQuery, history, persona, state }) => {
+            composeMessages: async ({ firstUserQuery, history, persona, state, currentLoop }) => {
                 const system: SystemMessage = {
                     role: "system",
                     content: await persona.longDescription(state),
                     id: generateUUID(),
                     persona: persona.name,
-                    loop: history.at(-1)?.loop ?? firstUserQuery.loop,
+                    loop: currentLoop,
                 }
                 return [system, firstUserQuery, ...history]
             },

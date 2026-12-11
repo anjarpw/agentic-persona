@@ -170,7 +170,8 @@ export class NativeRunner<T> extends BaseRunner<T> {
             firstUserQuery: this.nativeRunnerState.firstUserQuery,
             history: this.nativeRunnerState.historicalMessages,
             persona: this.nativeRunnerState.currentPersona,
-            state: this.nativeRunnerState.currentState
+            state: this.nativeRunnerState.currentState,
+            currentLoop: this.nativeRunnerState.loop
         })
 
     }

@@ -67,15 +67,16 @@ export interface FlowControl<TState> {
   // 1. Build the messages sent to the LLM. Does not touch the history.
   composeMessages(input: {
     firstUserQuery: UserMessage,
-    history: readonly Message[];
+    history: readonly Readonly<Message>[];
     persona: Readonly<Persona<TState>>;
     state: Readonly<TState>;
+    currentLoop: number
   }): Promise<Message[]>;
 
   // 2. Guardrail: modify, filter out or block tool calls (human in the loop).
   //    Returns the final tool calls to run. A call is blocked when its id is not returned.
   guardrail(input: {
-    toolCalls: readonly ToolCall[];
+    toolCalls: readonly Readonly<ToolCall>[];
     persona: Readonly<Persona<TState>>;
     state: Readonly<TState>;
   }): Promise<ToolCall[]>;
@@ -83,9 +84,9 @@ export interface FlowControl<TState> {
   // 3. Last function: returns the new history, which replaces the old one.
   //    It may call composedPersona.concludeLoop(...) for optional feedback.
   updateHistory(input: {
-    history: readonly Message[];      // untouched since the start of the loop
-    llmMessages: readonly Message[];  // what was sent to the LLM
-    generatedMessagesForThisSingleLoop: readonly Message[]; // this loop: assistant message with the final
+    history: readonly Readonly<Message>[];      // untouched since the start of the loop
+    llmMessages: readonly Readonly<Message>[];  // what was sent to the LLM
+    generatedMessagesForThisSingleLoop: readonly Readonly<Message>[]; // this loop: assistant message with the final
                                       // and the blocked tool calls, then one result for each
     composedPersona: Readonly<Persona<TState>>; // persona used to compose this loop
     currentPersona: Readonly<Persona<TState>>;  // may have been changed by a tool
@@ -93,15 +94,15 @@ export interface FlowControl<TState> {
   }): Message[];
 };
 
-export type RunnerConfig<T> = {
+export type RunnerConfig<T> = Readonly<{
     // Asked only about replies with tool calls; a reply without any always ends the run.
     isTerminatingCondition(reply: ToolCall[], currentState: T): boolean;
     flowControl: FlowControl<T>
     personas: Persona<T>[]
     llModelsByPersona: Record<string, LLModelWrapper>
-}
+}>
 
 export interface LLModelWrapper {
-    invoke<T>(messages: Message[], tools: Tool<T>[]): Promise<AssistantMessage>
+    invoke<T>(messages: readonly Readonly<Message>[], tools: readonly Readonly<Tool<T>>[]): Promise<AssistantMessage>
 }
 
