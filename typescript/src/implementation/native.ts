@@ -146,15 +146,16 @@ export class NativeRunner<T> extends BaseRunner<T> {
             })
             const llmMessages: Message[] = await this.composeMessagesForLlm()
             const reply: AssistantMessage = await this.invokeLlm(llmMessages, tools)
-            if (this.runnerConfig.isTerminatingCondition(reply.toolCalls, this.nativeRunnerState.currentState)) {
-                return runnerState.currentState
-            }
             if (reply.role != "assistant") {
                 throw new Error("reply's role is not assistant")
             }
             const refinedReply = await this.refineReply(reply)
             const invokedMessages: Message[] = await this.invokeTools(refinedReply, tools)
             this.updateMessageHistory(composedPersona, llmMessages, [refinedReply, ...invokedMessages])
+            // Checked after the tools have run, so the final reply's calls take effect too.
+            if (this.runnerConfig.isTerminatingCondition(reply.toolCalls, runnerState.currentState)) {
+                return runnerState.currentState
+            }
         }
         throw new Error(`Reached the maximum of ${maxLoop} loops without terminating`)
     }
