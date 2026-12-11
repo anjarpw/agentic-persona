@@ -43,6 +43,11 @@ export type RunnerArgs<T> = {
     maxLoop: number
 }
 
+export type FollowUpArgs = {
+    userQuery: string
+    maxLoop: number // loops allowed for this message
+}
+
 export type RunnerResult<T> = {
     state: T
     reply: string // text of the last reply, "" when it only called tools
@@ -72,7 +77,11 @@ export abstract class BaseRunner<T> {
     return [...persona.tools, await generateSwitchPersonaTool(targets, state, onSwitch)]
   }
 
+  // Starts a new conversation.
   abstract run(args: RunnerArgs<T>): Promise<RunnerResult<T>>
+
+  // Continues the conversation, keeping its history, state and active persona.
+  abstract followUp(args: FollowUpArgs): Promise<RunnerResult<T>>
 }
 
 function validateConfig<T>(cfg: RunnerConfig<T>) {

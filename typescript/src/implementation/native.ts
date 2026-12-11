@@ -1,6 +1,6 @@
 import { compose } from "node:stream";
 import type { AssistantMessage, Message, Persona, Tool, ToolCall, ToolMessage, ToolOutcome, UserMessage } from "../framework/model.js";
-import { BaseRunner, type RunnerArgs, type RunnerResult } from "../framework/runner.js";
+import { BaseRunner, type FollowUpArgs, type RunnerArgs, type RunnerResult } from "../framework/runner.js";
 import { error } from "node:console";
 import { prettifyError } from "zod";
 import type { $ZodTypeInternals } from "zod/v4/core";
@@ -12,14 +12,16 @@ type NativeRunnerState<T> = {
     currentState: T
     firstUserQuery: UserMessage
     historicalMessages: Message[]
-    loop: number // current loop, counted from 1; the user query is loop 0
+    loop: number // current loop, counted from 1 and on across follow-ups; the first user query is loop 0
 }
 
 
 
 export class NativeRunner<T> extends BaseRunner<T> {
     protected nativeRunnerState: NativeRunnerState<T> | null = null
+    private isRunning = false
     override async run(args: RunnerArgs<T>): Promise<RunnerResult<T>> {
+        this.assertIdle()
         const { personaName, initialState, firstUserQuery, maxLoop } = args
         const currentPersona = this.getPersona(personaName)
         if (!currentPersona) {
@@ -39,7 +41,37 @@ export class NativeRunner<T> extends BaseRunner<T> {
             historicalMessages: [],
             loop: 0
         }
-        return await this.runLoop(maxLoop)
+        return await this.runLoopExclusively(maxLoop)
+    }
+    override async followUp(args: FollowUpArgs): Promise<RunnerResult<T>> {
+        this.assertIdle()
+        if (!this.nativeRunnerState) {
+            throw new Error(`There is no conversation to follow up on; call run first`)
+        }
+        const userMessage: UserMessage = {
+            role: 'user',
+            content: args.userQuery,
+            id: generateUUID(),
+            loop: this.nativeRunnerState.loop + 1, // the loop that answers it
+            persona: this.nativeRunnerState.currentPersona.name
+        }
+        // Unlike the first query this is part of the history, so updateHistory may drop it.
+        this.nativeRunnerState.historicalMessages = [...this.nativeRunnerState.historicalMessages, userMessage]
+        return await this.runLoopExclusively(args.maxLoop)
+    }
+    // One runner holds one conversation, so two calls at once would overwrite each other.
+    private assertIdle() {
+        if (this.isRunning) {
+            throw new Error(`This runner is already running; use another runner for another conversation`)
+        }
+    }
+    private async runLoopExclusively(maxLoop: number): Promise<RunnerResult<T>> {
+        this.isRunning = true
+        try {
+            return await this.runLoop(maxLoop)
+        } finally {
+            this.isRunning = false
+        }
     }
     updateMessageHistory(composedPersona: Persona<T>, llmMessages: Message[], generatedMessagesForThisSingleLoop: Message[]) {
         if (!this.nativeRunnerState) {
@@ -144,7 +176,8 @@ export class NativeRunner<T> extends BaseRunner<T> {
             throw new Error(`The native runner state must be instantiated first`)
         }
         const runnerState = this.nativeRunnerState
-        while (runnerState.loop < maxLoop) {
+        const lastLoop = runnerState.loop + maxLoop
+        while (runnerState.loop < lastLoop) {
             runnerState.loop++
             // compose messages
             let composedPersona = this.nativeRunnerState.currentPersona
