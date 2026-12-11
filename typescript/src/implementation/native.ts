@@ -1,6 +1,6 @@
 import { compose } from "node:stream";
 import type { AssistantMessage, Message, Persona, Tool, ToolMessage, ToolOutcome, UserMessage } from "../framework/model.js";
-import { BaseRunner } from "../framework/runner.js";
+import { BaseRunner, type RunnerArgs } from "../framework/runner.js";
 import { error } from "node:console";
 import type { ZodTypeAny } from "zod";
 import type { $ZodTypeInternals } from "zod/v4/core";
@@ -15,11 +15,14 @@ type NativeRunnerState<T> = {
     loop: number // current loop, counted from 1; the user query is loop 0
 }
 
+
+
 export class NativeRunner<T> extends BaseRunner<T> {
     protected nativeRunnerState: NativeRunnerState<T> | null = null
-    override async run(personaName: string, initialState: T, firstUserQuery: string): Promise<T> {
+    override async run(args: RunnerArgs<T>): Promise<T> {
+        const { personaName, initialState, firstUserQuery, maxLoop } = args
         const currentPersona = this.getPersona(personaName)
-        if(!currentPersona){
+        if (!currentPersona) {
             throw new Error(`This persona '${personaName}' does not exist`)
         }
         const userQuery: UserMessage = {
@@ -36,10 +39,10 @@ export class NativeRunner<T> extends BaseRunner<T> {
             historicalMessages: [],
             loop: 0
         }
-        return await this.runLoop()
+        return await this.runLoop(maxLoop)
     }
     updateMessageHistory(composedPersona: Persona<T>, llmMessages: Message[], generatedMessagesForThisSingleLoop: Message[]) {
-        if(!this.nativeRunnerState){
+        if (!this.nativeRunnerState) {
             throw new Error(`The native runner state must be instantiated first`)
         }
         this.nativeRunnerState.historicalMessages = this.runnerConfig.flowControl.updateHistory({
@@ -52,22 +55,22 @@ export class NativeRunner<T> extends BaseRunner<T> {
         })
     }
     async invokeTools(refinedReply: AssistantMessage, tools: Tool<T>[]): Promise<ToolMessage[]> {
-        if(!this.nativeRunnerState){
+        if (!this.nativeRunnerState) {
             throw new Error(`The native runner state must be instantiated first`)
         }
         const toolCalls = refinedReply.toolCalls
         const toolByName = toDict<Tool<T, any>>(tools, (p: Tool<T>) => p.name)
         const messages: ToolMessage[] = []
-        for(const tc of toolCalls){
+        for (const tc of toolCalls) {
             const tool = toolByName[tc.name]
-            let result: ToolOutcome = {status: "success"}
-            try{
-                if(!tool){
+            let result: ToolOutcome = { status: "success" }
+            try {
+                if (!tool) {
                     throw new Error(`The '${tc.name}' is not found`)
                 }
                 this.nativeRunnerState.currentState = await tool.run(tc.args, this.nativeRunnerState.currentState)
-            }catch(e){
-                result = {status: "failed", error: e instanceof Error ? e.message : String(e)}
+            } catch (e) {
+                result = { status: "failed", error: e instanceof Error ? e.message : String(e) }
             }
             messages.push({
                 role: "tool",
@@ -85,11 +88,11 @@ export class NativeRunner<T> extends BaseRunner<T> {
         return messages
     }
     async refineReply(reply: AssistantMessage): Promise<AssistantMessage> {
-        if(!this.nativeRunnerState){
+        if (!this.nativeRunnerState) {
             throw new Error(`The native runner state must be instantiated first`)
         }
         const currentPersona = this.getPersona(reply.persona)
-        if(!currentPersona){
+        if (!currentPersona) {
             throw new Error(`Cannot get the '${reply.persona}' persona`)
         }
         const newToolCalls = await this.runnerConfig.flowControl.guardrail({
@@ -101,14 +104,14 @@ export class NativeRunner<T> extends BaseRunner<T> {
             ...reply,
             id: generateUUID(),
             toolCalls: newToolCalls
-        }    
+        }
     }
     async invokeLlm(messagesForLlm: Message[], tools: Tool<T>[]): Promise<AssistantMessage> {
-        if(!this.nativeRunnerState){
+        if (!this.nativeRunnerState) {
             throw new Error(`The native runner state must be instantiated first`)
         }
         const model = this.runnerConfig.llModelsByPersona[this.nativeRunnerState?.currentPersona.name]
-        if(!model){
+        if (!model) {
             throw new Error(`LLModel for '${this.nativeRunnerState?.currentPersona.name}' cannot be found`)
         }
         const persona = this.nativeRunnerState.currentPersona.name
@@ -117,7 +120,7 @@ export class NativeRunner<T> extends BaseRunner<T> {
         return { ...reply, persona, loop: this.nativeRunnerState.loop }
     }
     async composeMessagesForLlm(): Promise<Message[]> {
-        if(!this.nativeRunnerState){
+        if (!this.nativeRunnerState) {
             throw new Error(`The native runner state must be instantiated first`)
         }
         return await this.runnerConfig.flowControl.composeMessages({
@@ -125,17 +128,16 @@ export class NativeRunner<T> extends BaseRunner<T> {
             history: this.nativeRunnerState.historicalMessages,
             persona: this.nativeRunnerState.currentPersona,
             state: this.nativeRunnerState.currentState
-        }) 
+        })
 
     }
 
-    private async runLoop(): Promise<T>{
-        if(!this.nativeRunnerState){
+    private async runLoop(maxLoop: number): Promise<T> {
+        if (!this.nativeRunnerState) {
             throw new Error(`The native runner state must be instantiated first`)
         }
         const runnerState = this.nativeRunnerState
-        let repeatingCondition = () => true
-        while(repeatingCondition()){
+        while (runnerState.loop < maxLoop) {
             runnerState.loop++
             // compose messages
             let composedPersona = this.nativeRunnerState.currentPersona
@@ -144,18 +146,18 @@ export class NativeRunner<T> extends BaseRunner<T> {
             })
             const llmMessages: Message[] = await this.composeMessagesForLlm()
             const reply: AssistantMessage = await this.invokeLlm(llmMessages, tools)
-            if(this.runnerConfig.isTerminatingCondition(reply.toolCalls, this.nativeRunnerState.currentState)){
-                break
+            if (this.runnerConfig.isTerminatingCondition(reply.toolCalls, this.nativeRunnerState.currentState)) {
+                return runnerState.currentState
             }
-            if(reply.role != "assistant"){
+            if (reply.role != "assistant") {
                 throw new Error("reply's role is not assistant")
             }
             const refinedReply = await this.refineReply(reply)
             const invokedMessages: Message[] = await this.invokeTools(refinedReply, tools)
             this.updateMessageHistory(composedPersona, llmMessages, [refinedReply, ...invokedMessages])
         }
-        return this.nativeRunnerState.currentState
-    }    
-    
+        throw new Error(`Reached the maximum of ${maxLoop} loops without terminating`)
+    }
+
 }
 

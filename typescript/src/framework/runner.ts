@@ -38,6 +38,13 @@ async function generateSwitchPersonaTool<TState>(
   );
 }
 
+export type RunnerArgs<T> = {
+    personaName: string
+    initialState: T
+    firstUserQuery: string
+    maxLoop: number
+}
+
 export abstract class BaseRunner<T> {
 
 
@@ -62,7 +69,7 @@ export abstract class BaseRunner<T> {
     return [...persona.tools, await generateSwitchPersonaTool(targets, state, onSwitch)]
   }
 
-  abstract run(personaName: string, initialState: T, firstUserQuery: string): Promise<T>
+  abstract run(args: RunnerArgs<T>): Promise<T>
 }
 
 function validateConfig<T>(cfg: RunnerConfig<T>) {
