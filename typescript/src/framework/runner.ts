@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Message, Persona, RunnerConfig, Tool } from "./model.js";
+import type { Message, Persona, RunnerConfig, Tool, ToolReturn } from "./model.js";
 
 // Reserved name of the built-in tool through which the model changes persona.
 export const SWITCH_PERSONA = "switch_persona";
@@ -9,7 +9,7 @@ export function generateTool<TState, TSchema extends z.ZodTypeAny>(
   name: string,
   description: string,
   schema: TSchema,
-  run: (params: z.infer<TSchema>, state: TState) => Promise<TState>,
+  run: (params: z.infer<TSchema>, state: TState) => Promise<ToolReturn<TState>>,
 ): Tool<TState, TSchema> {
   return { name, description, schema, run };
 }
@@ -31,7 +31,7 @@ async function generateSwitchPersonaTool<TState>(
     schema,
     async (params, state: TState) => {
       onSwitch(targets.find(p => p.name === params.persona)!);
-      return state;
+      return { state };
     },
   );
 }

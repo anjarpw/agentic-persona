@@ -5,9 +5,14 @@ export interface Tool<TState, TSchema extends z.ZodTypeAny = z.ZodTypeAny> {
   name: string;
   description: string;
   schema: TSchema; // validates the parameters
-  // Reducer: validated parameters + previous state in, complete new state out.
-  run(params: z.infer<TSchema>, state: TState): Promise<TState>;
+  // Reducer: validated parameters + previous state in, complete new state out,
+  // with optional output for the model.
+  run(params: z.infer<TSchema>, state: TState): Promise<ToolReturn<TState>>;
 }
+
+// output is what the tool found or produced; leave it out when success says enough.
+// It has to be something the model wrapper can turn into text, such as JSON.
+export type ToolReturn<TState> = { state: TState; output?: unknown };
 
 export interface Persona<TState> {
   name: string;

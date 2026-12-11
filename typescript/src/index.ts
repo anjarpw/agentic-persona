@@ -8,13 +8,13 @@ const makeCoffee: Tool<MyState> = generateTool(
   "make_coffee",
   "Brew a coffee",
   z.object({ drink: z.string() }),
-  async (params, state: MyState) => state,
+  async (params, state: MyState) => ({ state }),
 )
 const prepareFood: Tool<MyState> = generateTool(
   "prepare_food",
   "Prepare the food, includes brewing",
   z.object({ food: z.string() }),
-  async (params, state: MyState) => state,
+  async (params, state: MyState) => ({ state }),
 )
 
 const barista: Persona<MyState> = {

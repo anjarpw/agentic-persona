@@ -104,7 +104,11 @@ export class NativeRunner<T> extends BaseRunner<T> {
                 if (!params.success) {
                     throw new Error(`Invalid arguments for '${tc.name}': ${prettifyError(params.error)}`)
                 }
-                this.nativeRunnerState.currentState = await tool.run(params.data, this.nativeRunnerState.currentState)
+                const { state, output } = await tool.run(params.data, this.nativeRunnerState.currentState)
+                this.nativeRunnerState.currentState = state
+                if (output !== undefined) {
+                    result = { status: "success", output }
+                }
             } catch (e) {
                 result = { status: "failed", error: e instanceof Error ? e.message : String(e) }
             }
