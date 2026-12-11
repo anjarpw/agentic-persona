@@ -45,7 +45,8 @@ export type MessageBase = {
 };
 
 export type Message = AssistantMessage | ToolMessage | UserMessage | SystemMessage
-export type AssistantMessage = MessageBase & { role: "assistant"; toolCalls: ToolCall[] }
+// content is the reply in words, "" when the model only calls tools.
+export type AssistantMessage = MessageBase & { role: "assistant"; content: string; toolCalls: ToolCall[] }
 export type ToolMessage = MessageBase & { role: "tool"; toolResult: ToolResult }
 export type UserMessage = MessageBase & { role: "user"; content: string }
 export type SystemMessage = MessageBase & { role: "system"; content: string }
@@ -67,7 +68,7 @@ export interface FlowControl<TState> {
   }): Promise<Message[]>;
 
   // 2. Guardrail: modify, filter out or block tool calls (human in the loop).
-  //    Returns the final tool calls to run.
+  //    Returns the final tool calls to run. A call is blocked when its id is not returned.
   guardrail(input: {
     toolCalls: readonly ToolCall[];
     persona: Readonly<Persona<TState>>;
@@ -79,8 +80,8 @@ export interface FlowControl<TState> {
   updateHistory(input: {
     history: readonly Message[];      // untouched since the start of the loop
     llmMessages: readonly Message[];  // what was sent to the LLM
-    generatedMessagesForThisSingleLoop: readonly Message[]; // this loop, chronological: assistant message
-                                      // with the final tool calls, then tool results
+    generatedMessagesForThisSingleLoop: readonly Message[]; // this loop: assistant message with the final
+                                      // and the blocked tool calls, then one result for each
     composedPersona: Readonly<Persona<TState>>; // persona used to compose this loop
     currentPersona: Readonly<Persona<TState>>;  // may have been changed by a tool
     state: Readonly<TState>;          // after the tools have run
@@ -88,7 +89,7 @@ export interface FlowControl<TState> {
 };
 
 export type RunnerConfig<T> = {
-    isTerminatingCondition<T>(reply: ToolCall[], currentState: T): boolean;
+    isTerminatingCondition(reply: ToolCall[], currentState: T): boolean;
     flowControl: FlowControl<T>
     personas: Persona<T>[]
     llModelsByPersona: Record<string, LLModelWrapper>

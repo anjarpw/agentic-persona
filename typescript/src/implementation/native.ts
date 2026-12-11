@@ -1,8 +1,8 @@
 import { compose } from "node:stream";
-import type { AssistantMessage, Message, Persona, Tool, ToolMessage, ToolOutcome, UserMessage } from "../framework/model.js";
+import type { AssistantMessage, Message, Persona, Tool, ToolCall, ToolMessage, ToolOutcome, UserMessage } from "../framework/model.js";
 import { BaseRunner, type RunnerArgs } from "../framework/runner.js";
 import { error } from "node:console";
-import type { ZodTypeAny } from "zod";
+import { prettifyError } from "zod";
 import type { $ZodTypeInternals } from "zod/v4/core";
 import { generateUUID, toDict } from "../helper.js";
 
@@ -68,24 +68,31 @@ export class NativeRunner<T> extends BaseRunner<T> {
                 if (!tool) {
                     throw new Error(`The '${tc.name}' is not found`)
                 }
-                this.nativeRunnerState.currentState = await tool.run(tc.args, this.nativeRunnerState.currentState)
+                const params = await tool.schema.safeParseAsync(tc.args)
+                if (!params.success) {
+                    throw new Error(`Invalid arguments for '${tc.name}': ${prettifyError(params.error)}`)
+                }
+                this.nativeRunnerState.currentState = await tool.run(params.data, this.nativeRunnerState.currentState)
             } catch (e) {
                 result = { status: "failed", error: e instanceof Error ? e.message : String(e) }
             }
-            messages.push({
-                role: "tool",
-                toolResult: {
-                    toolCallId: tc.id,
-                    result: result,
-                    name: tc.name,
-                    args: tc.args
-                },
-                id: generateUUID(),
-                persona: refinedReply.persona,
-                loop: refinedReply.loop
-            })
+            messages.push(this.toToolMessage(tc, refinedReply, result))
         }
         return messages
+    }
+    private toToolMessage(toolCall: ToolCall, reply: AssistantMessage, result: ToolOutcome): ToolMessage {
+        return {
+            role: "tool",
+            toolResult: {
+                toolCallId: toolCall.id,
+                result,
+                name: toolCall.name,
+                args: toolCall.args
+            },
+            id: generateUUID(),
+            persona: reply.persona,
+            loop: reply.loop
+        }
     }
     async refineReply(reply: AssistantMessage): Promise<AssistantMessage> {
         if (!this.nativeRunnerState) {
@@ -151,7 +158,12 @@ export class NativeRunner<T> extends BaseRunner<T> {
             }
             const refinedReply = await this.refineReply(reply)
             const invokedMessages: Message[] = await this.invokeTools(refinedReply, tools)
-            this.updateMessageHistory(composedPersona, llmMessages, [refinedReply, ...invokedMessages])
+            // History keeps blocked calls too, each answered with a failure, so the model learns of the block.
+            const blockedCalls = reply.toolCalls.filter(tc => !refinedReply.toolCalls.some(approved => approved.id === tc.id))
+            const blockedMessages = blockedCalls.map(tc =>
+                this.toToolMessage(tc, refinedReply, { status: "failed", error: `The '${tc.name}' call was blocked by the guardrail` }))
+            const recordedReply: AssistantMessage = { ...refinedReply, toolCalls: [...refinedReply.toolCalls, ...blockedCalls] }
+            this.updateMessageHistory(composedPersona, llmMessages, [recordedReply, ...invokedMessages, ...blockedMessages])
             // Checked after the tools have run, so the final reply's calls take effect too.
             if (this.runnerConfig.isTerminatingCondition(reply.toolCalls, runnerState.currentState)) {
                 return runnerState.currentState

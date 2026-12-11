@@ -30,9 +30,7 @@ async function generateSwitchPersonaTool<TState>(
     `Switch to another persona:\n${lines.join("\n")}`,
     schema,
     async (params, state: TState) => {
-      // The runner passes the model's args through unchecked, so check them here.
-      const { persona } = schema.parse(params);
-      onSwitch(targets.find(p => p.name === persona)!);
+      onSwitch(targets.find(p => p.name === params.persona)!);
       return state;
     },
   );
