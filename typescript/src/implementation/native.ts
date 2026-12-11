@@ -1,5 +1,5 @@
 import { compose } from "node:stream";
-import type { Message, Persona, Tool, ToolOutcome } from "../framework/model.js";
+import type { AssistantMessage, Message, Persona, Tool, ToolMessage, ToolOutcome, UserMessage } from "../framework/model.js";
 import { BaseRunner } from "../framework/runner.js";
 import { error } from "node:console";
 import type { ZodTypeAny } from "zod";
@@ -10,7 +10,7 @@ import { generateUUID, toDict } from "../helper.js";
 type NativeRunnerState<T> = {
     currentPersona: Persona<T>
     currentState: T
-    firstUserQuery: Message
+    firstUserQuery: UserMessage
     historicalMessages: Message[]
 }
 
@@ -48,7 +48,7 @@ export class NativeRunner<T> extends BaseRunner<T> {
             state: this.nativeRunnerState.currentState,
         })
     }
-    async invokeTools(refinedReply: Message & {role: 'assistant'}): Promise<(Message & {role: 'tool'})[]> {
+    async invokeTools(refinedReply: AssistantMessage): Promise<ToolMessage[]> {
         if(!this.nativeRunnerState){
             throw new Error(`The native runner state must be instantiated first`)
         }
@@ -58,7 +58,7 @@ export class NativeRunner<T> extends BaseRunner<T> {
             throw new Error(`The '${refinedReply.persona}' is not found`)
         }
         const toolByName = toDict<Tool<T, any>>(persona.tools, (p: Tool<T>) => p.name)
-        const messages: (Message & {role: 'tool'})[] = []
+        const messages: ToolMessage[] = []
         for(const tc of toolCalls){
             const tool = toolByName[tc.name]
             let result: ToolOutcome = {status: "success"}
@@ -85,7 +85,7 @@ export class NativeRunner<T> extends BaseRunner<T> {
         }
         return messages
     }
-    async refineReply(reply: Message & {role: "assistant"}): Promise<Message & {role: "assistant"}> {
+    async refineReply(reply: AssistantMessage): Promise<AssistantMessage> {
         if(!this.nativeRunnerState){
             throw new Error(`The native runner state must be instantiated first`)
         }
@@ -104,7 +104,7 @@ export class NativeRunner<T> extends BaseRunner<T> {
             toolCalls: newToolCalls
         }    
     }
-    async invokeLlm(messagesForLlm: Message[]): Promise<Message & {role: "assistant"}> {
+    async invokeLlm(messagesForLlm: Message[]): Promise<AssistantMessage> {
         if(!this.nativeRunnerState){
             throw new Error(`The native runner state must be instantiated first`)
         }
@@ -135,7 +135,7 @@ export class NativeRunner<T> extends BaseRunner<T> {
             // compose messages
             let composedPersona = this.nativeRunnerState.currentPersona
             const llmMessages: Message[] = await this.composeMessagesForLlm()
-            const reply: Message & {role: "assistant"} = await this.invokeLlm(llmMessages)
+            const reply: AssistantMessage = await this.invokeLlm(llmMessages)
             if(this.runnerConfig.isTerminatingCondition(reply.toolCalls, this.nativeRunnerState.currentState)){
                 break
             }

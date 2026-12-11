@@ -44,12 +44,11 @@ export type MessageBase = {
   loop: number;        // loop that produced it
 };
 
-export type Message = MessageBase & (
-  | { role: "system" | "user"; content: string }
-  | { role: "assistant"; toolCalls: ToolCall[] }
-  | { role: "tool"; toolResult: ToolResult } // the result of one tool call; carries the toolCallId it answers
-);
-
+export type Message = AssistantMessage | ToolMessage | UserMessage | SystemMessage
+export type AssistantMessage = MessageBase & { role: "assistant"; toolCalls: ToolCall[] }
+export type ToolMessage = MessageBase & { role: "tool"; toolResult: ToolResult }
+export type UserMessage = MessageBase & { role: "user"; content: string }
+export type SystemMessage = MessageBase & { role: "system"; content: string }
 // Persona feedback on a finished loop; either comment may be absent.
 export type LoopConclusion = {
   toolCallsComment?: string;     // were the tool calls proper?
@@ -95,6 +94,6 @@ export type RunnerConfig<T> = {
 }
 
 export interface LLModelWrapper {
-    invoke<T>(messages: Message[], tools: Tool<T>[]): Promise<Message & {role: "assistant"}>
+    invoke<T>(messages: Message[], tools: Tool<T>[]): Promise<AssistantMessage>
 }
 
