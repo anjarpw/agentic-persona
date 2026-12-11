@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { LLModelWrapper, Message } from "../framework/model.js";
+import type { LLModelWrapper, Message } from "./model.js";
 
 // The text the model reads for one message, as ollama.ts sends it.
 function messageText(message: Message): string {

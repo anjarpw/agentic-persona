@@ -7,7 +7,7 @@ import type { $ZodTypeInternals } from "zod/v4/core";
 import { generateUUID, toDict } from "../framework/helper.js";
 
 
-type NativeRunnerState<T> = {
+export type NativeRunnerState<T> = {
     currentPersona: Persona<T>
     currentState: T
     firstUserQuery: UserMessage

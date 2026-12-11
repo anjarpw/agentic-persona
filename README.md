@@ -143,6 +143,33 @@ updateHistory: ({ history, generatedMessagesForThisSingleLoop, composedPersona, 
 }
 ```
 
+## Use as a Library
+
+The package is not published to npm, so install it from your clone. In your own project, which has to use ES modules (`"type": "module"`):
+
+```sh
+npm install /path/to/agentic-persona/typescript zod@^4
+```
+
+Run `npm install` in `typescript/` first, which also builds `dist/`, and run `npm run build` there again after you change the framework.
+
+Import everything from the package root:
+
+```ts
+import { NativeRunner, OllamaModel, generateTool, logging } from "agentic-persona";
+import type { Persona, RunnerConfig, FlowControl, Message } from "agentic-persona";
+```
+
+| Export | What it is |
+|---|---|
+| `NativeRunner`, `BaseRunner` | The runner that drives the loop, and the base class for your own. |
+| `OllamaModel`, `logging` | A model wrapper for Ollama, and a wrapper that prints each loop. Implement `LLModelWrapper` for other models. |
+| `generateTool`, `SWITCH_PERSONA` | Builds a typed tool, and the reserved name of the persona switch tool. |
+| `generateUUID`, `toDict` | Small helpers. |
+| Types | `Persona`, `Tool`, `FlowControl`, `RunnerConfig`, the message types and the rest of the model, listed in [`src/index.ts`](typescript/src/index.ts). |
+
+The samples are not part of the package.
+
 ## Getting Started
 
 Requirements: Node.js 22 or newer, and [Ollama](https://ollama.com) running with a model that supports tool calling. To try a sample first:

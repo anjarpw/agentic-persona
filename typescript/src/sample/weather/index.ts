@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { NativeRunner } from "../../implementation/native.js";
 import { OllamaModel } from "../../implementation/ollama.js";
-import { logging } from "../logging.js";
+import { logging } from "../../framework/logging.js";
 import { createWeatherConfig, equipmentsToBring, initialWeatherState, isComplete } from "./config.js";
 
 // Usage: npx tsx src/sample/weather/index.ts ["your request"]

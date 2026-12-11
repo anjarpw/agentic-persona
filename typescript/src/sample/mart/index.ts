@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { NativeRunner } from "../../implementation/native.js";
 import { OllamaModel } from "../../implementation/ollama.js";
-import { logging } from "../logging.js";
+import { logging } from "../../framework/logging.js";
 import { createMartConfig, isComplete } from "./config.js";
 import { CashierActivityLog, generateDefaultMartState } from "./mart.js";
 
