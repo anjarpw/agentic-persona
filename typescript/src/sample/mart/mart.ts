@@ -83,16 +83,20 @@ export class CashierActivityLog {
     private log: Action[] = []
 
     completePayment(){
-        this.record('completePayment')       
-        
+        this.record('completePayment')               
     }
+
+    getLog(): Readonly<Action>[] {
+        return this.log
+    }
+
 
     scan(item: Readonly<BasketItem>){
         this.record('scan',  { basketItemId: item.id, basketItemSku: item.sku})       
     }
 
     addIce(item: Readonly<BasketItem>): void {
-        this.record('addIce', item)
+        this.record('addIce', { basketItemId: item.id, basketItemSku: item.sku })
     }
 
     addSyrup(item: Readonly<BasketItem>, flavor: string): void {

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { generateUUID } from "../../framework/helper.js";
-import type { LLModelWrapper, Persona, RunnerConfig, SystemMessage } from "../../framework/model.js";
+import type { LLModelWrapper, LoopConclusion, Persona, RunnerConfig, SystemMessage, ToolResult } from "../../framework/model.js";
 import { generateTool } from "../../framework/runner.js";
 import {
     CashierActivityLog,
@@ -41,7 +41,7 @@ function selectOptions(item: Item, chosen: Record<string, string>): Record<strin
     for (const [name, value] of Object.entries(chosen)) {
         const allowed = item.options[name]
         if (!allowed) {
-            throw new Error(`${item.sku} has no option '${name}'; it has: ${listOrNone(Object.keys(item.options))}`)
+            throw new Error(`${item.sku} has no option '${name}'; it has: ${listOrNone(str => str, Object.keys(item.options))}`)
         }
         if (!allowed.includes(value)) {
             throw new Error(`'${value}' is not a ${name} of ${item.sku}; choose one of: ${allowed.join(", ")}`)
@@ -65,7 +65,7 @@ function completeStep(
         throw new Error(`There is no basket item ${basketItemId}`)
     }
     if (line.todoChecklists[step] !== false) {
-        throw new Error(`'${step}' is not a step to do for ${basketItemId}; still to do: ${listOrNone(stepsToDo(line))}`)
+        throw new Error(`'${step}' is not a step to do for ${basketItemId}${listOrNone(str => `; still to do: ${str}`, stepsToDo(line), "")}`)
     }
     const todoChecklists = { ...line.todoChecklists, [step]: true }
     const done: BasketItem = { ...line, todoChecklists, status: isChecklistCompleted(todoChecklists) }
@@ -210,16 +210,17 @@ function generateTools(log: CashierActivityLog) {
     }
 }
 
-const listOrNone = (items: string[]) => items.length > 0 ? items.join(", ") : "none"
+const listOrNone = (format: (list: string) => string, items: string[], none = "none") =>
+    items.length > 0 ? format(items.join(", ")) : none
 
 const describeBasket = (lines: BasketItem[]) => lines.length === 0 ? "empty" : lines
-    .map(line => `- ${line.id}: ${line.quantity} x ${line.sku}, ${line.status}, steps to do: ${listOrNone(stepsToDo(line))}`)
+    .map(line => `- for item id: ${line.id}, (basket item ${line.sku})${listOrNone(str => `, you need to: ${str}`, stepsToDo(line), "")}`)
     .join("\n")
 
 const describeMenu = (state: MartState) => state.availableItems
     .map(item => {
         const options = Object.entries(item.options).map(([name, values]) => `${name}=${values.join("|")}`)
-        return `- ${item.sku} (${item.name}), ${item.quantity} left, options: ${listOrNone(options)}`
+        return `- ${item.sku} (${item.name}), ${item.quantity} left, options: ${listOrNone(str => str, options)}`
     })
     .join("\n")
 
@@ -251,6 +252,17 @@ function nextStep(state: MartState, persona: "cashier" | "barista" | "kitchen"):
 
 const ONLY_TOOLS = "Do not answer in text while a tool call is still needed."
 
+// For the barista and the kitchen. The words go along with the tool call, as a reply in words alone ends the run.
+function replyRule(state: MartState, itemType: ItemType): string {
+    if (unreadyLines(state, itemType).length > 0) {
+        return ONLY_TOOLS
+    }
+    if (state.paymentCompleted) {
+        return `No ${itemType} to prepare.`
+    }
+    return `No ${itemType} to prepare. Say you need to switch to another role, in the same reply as your switch_persona call.`
+}
+
 export function createMartConfig(
     model: LLModelWrapper,
     log: CashierActivityLog = new CashierActivityLog(),
@@ -259,45 +271,100 @@ export function createMartConfig(
 
     const cashier: Persona<MartState> = {
         name: "cashier",
-        shortDescription: async () => "switch to me to scan items into the basket or to take the payment",
-        longDescription: async state => [
-            "You are the cashier of a mart. Scan every item the customer orders, once each,",
-            "Please take note that coffee drinks or meal may have options to choose. Please ensure you have filled all the options.",
-            "then confirm_all_scanned. Take the payment when every item is ready.",
-            `Items for sale:\n${describeMenu(state)}`,
-            `Basket:\n${describeBasket(state.basket)}`,
-            `All items scanned: ${state.allItemsScanned ? "yes" : "no"}`,
-            `Paid: ${state.paymentCompleted ? "yes" : "no"}`,
-            ONLY_TOOLS,
-            `Next step: ${nextStep(state, "cashier")}`,
-        ].join("\n"),
+        shortDescription: async state => state.allItemsScanned
+            ? "switch to me to take the payment"
+            : "switch to me to scan items into the basket",
+        longDescription: async state => {
+            const arr = [
+                "You are the cashier of a mart."
+            ]
+            if (!state.allItemsScanned) {
+                arr.push(
+                    "Scan every item the customer orders, once each, then confirm_all_scanned.",
+                    "Please take note that coffee drinks or meal may have options to choose. Please ensure you have filled all the options.",
+                    `Items for sale:\n${describeMenu(state)}`,
+                    `Basket:\n${describeBasket(state.basket)}`,
+                )
+            } else {
+                arr.push(
+                    `All items are scanned. Number of items: ${state.basket.reduce((total, line) => total + line.quantity, 0)}`,
+                    "Proceed to payment when every item is ready, otherwise handed it over to barista or kitchen.",
+                    `Paid: ${state.paymentCompleted ? "yes" : "no"}`,
+                )
+            }
+            arr.push(ONLY_TOOLS, `Next step: ${nextStep(state, "cashier")}`)
+
+            return arr.join("\n")
+        },
         tools: tools.cashier,
     }
 
     const barista: Persona<MartState> = {
         name: "barista",
         shortDescription: async () => "switch to me if a coffee in the basket has steps to do",
-        longDescription: async state => [
-            "You are a barista. Do every step to do of the coffees in the basket.",
-            "A step is done by adding ice, milk, sugar, syrup.",
-            "Some request may skip several adds-on (hot coffee doesn't have ice, americano doesn't require milk)",
-            `Coffees:\n${describeBasket(linesOfType(state, "coffee"))}`,
-            ONLY_TOOLS,
-            `Next step: ${nextStep(state, "barista")}`,
-        ].join("\n"),
+        longDescription: async state => {
+            const arr = [
+                "You are a barista. Do every step to do of the coffees in the basket."
+            ]
+            const hasCoffeeToBePrepared = unreadyLines(state, "coffee").length > 0
+            if (!hasCoffeeToBePrepared) {
+                arr.push(
+                    'Currently, no coffee that needs to be prepared.',
+                    replyRule(state, "coffee"),
+                    `Next step: ${nextStep(state, "barista")}`,
+                )
+            } else {
+                arr.push(
+                    "A step is done by adding ice, milk, sugar, syrup.",
+                    "Some request may skip several adds-on (hot coffee doesn't have ice, americano doesn't require milk)",
+                    `Coffees:\n${describeBasket(linesOfType(state, "coffee"))}`,
+                );
+            }
+
+            return arr.join("\n")
+        }
+        ,
+        concludeLoop: (input: {
+            state: MartState;
+            toolResults: readonly ToolResult[];
+        }): LoopConclusion => {
+            if (unreadyLines(input.state, "coffee").length > 0) {
+                return {}
+            }
+            return { stateChangesComment: "No coffee left to prepare. Switch to another role." }
+        },
         tools: tools.barista,
     }
 
     const kitchen: Persona<MartState> = {
         name: "kitchen",
         shortDescription: async () => "switch to me if a food item in the basket has steps to do",
-        longDescription: async state => [
-            "You prepare the food. Do every step to do of the food items in the basket.",
-            "A step is done by adding utensil if requested and may require reheating",
-            `Food items:\n${describeBasket(linesOfType(state, "food"))}`,
-            ONLY_TOOLS,
-            `Next step: ${nextStep(state, "kitchen")}`,
-        ].join("\n"),
+        longDescription: async state => {
+            const arr = [
+                "You prepare the food. Do every step to do of the food items in the basket."
+            ]
+            const hasFoodToBePrepared = unreadyLines(state, "food").length > 0
+            if (!hasFoodToBePrepared) {
+                arr.push(
+                    'Currently, no food that needs to be prepared.',
+                    replyRule(state, "food"),
+                    `Next step: ${nextStep(state, "kitchen")}`,
+                )
+            } else {
+                arr.push(
+                    "A step is done by adding utensil if requested and may require reheating",
+                    `Food items:\n${describeBasket(linesOfType(state, "food"))}`,
+                )
+            }
+
+            return arr.join("\n")
+        },
+        concludeLoop: ({ state }): LoopConclusion => {
+            if (unreadyLines(state, "food").length > 0) {
+                return {}
+            }
+            return { stateChangesComment: "No food left to prepare. Switch to another role." }
+        },
         tools: tools.kitchen,
     }
 
@@ -311,7 +378,7 @@ export function createMartConfig(
         isTerminatingCondition: (reply, state) =>
             isComplete(state) && reply.some(call => call.name === "complete_payment"),
         flowControl: {
-            composeMessages: async ({ firstUserQuery, history, persona, state, currentLoop  }) => {
+            composeMessages: async ({ firstUserQuery, history, persona, state, currentLoop }) => {
                 const system: SystemMessage = {
                     role: "system",
                     content: await persona.longDescription(state),
@@ -319,12 +386,23 @@ export function createMartConfig(
                     persona: persona.name,
                     loop: currentLoop,
                 }
-                return [system, firstUserQuery, ...history.filter(h=>h.persona== persona.name || h.loop > currentLoop-2)]
+                console.log(system.content)
+                return [system, firstUserQuery, ...history.filter(h => h.persona == persona.name || h.loop > currentLoop - 2)]
             },
             // Every tool only changes the state and the log in memory, so nothing needs blocking.
             guardrail: async ({ toolCalls }) => [...toolCalls],
-            updateHistory: ({ history, generatedMessagesForThisSingleLoop, composedPersona, currentPersona }) => {
-                return [...history, ...generatedMessagesForThisSingleLoop]
+            updateHistory: ({ history, generatedMessagesForThisSingleLoop, composedPersona, currentPersona, state }) => {
+                const messages = [...history, ...generatedMessagesForThisSingleLoop]
+                const toolResults = generatedMessagesForThisSingleLoop.flatMap(m => m.role === "tool" ? [m.toolResult] : [])
+                const last = generatedMessagesForThisSingleLoop.at(-1)
+                // A persona that has already switched away needs no comment, and one that only talked has ended the run.
+                if (!last || toolResults.length === 0 || currentPersona.name !== composedPersona.name) {
+                    return messages
+                }
+                const comment = composedPersona.concludeLoop?.({ state, toolResults }).stateChangesComment
+                return comment
+                    ? [...messages, { role: "user", content: comment, id: generateUUID(), persona: last.persona, loop: last.loop }]
+                    : messages
             },
         },
     }
