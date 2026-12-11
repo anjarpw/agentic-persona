@@ -60,10 +60,11 @@ export type LoopConclusion = {
 export interface FlowControl<TState> {
   // 1. Build the messages sent to the LLM. Does not touch the history.
   composeMessages(input: {
+    firstUserQuery: UserMessage,
     history: readonly Message[];
     persona: Readonly<Persona<TState>>;
     state: Readonly<TState>;
-  }): Message[];
+  }): Promise<Message[]>;
 
   // 2. Guardrail: modify, filter out or block tool calls (human in the loop).
   //    Returns the final tool calls to run.

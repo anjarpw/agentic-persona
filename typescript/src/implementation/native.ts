@@ -21,16 +21,17 @@ export class NativeRunner<T> extends BaseRunner<T> {
         if(!currentPersona){
             throw new Error(`This persona '${personaName}' does not exist`)
         }
+        const userQuery: UserMessage = {
+            role: 'user',
+            content: firstUserQuery,
+            id: generateUUID(),
+            loop: 0,
+            persona: personaName
+        }
         this.nativeRunnerState = {
             currentPersona,
             currentState: initialState,
-            firstUserQuery: {
-                role: 'user', 
-                content: firstUserQuery, 
-                id: generateUUID(),
-                loop: 0,
-                persona: personaName
-            },
+            firstUserQuery: userQuery,
             historicalMessages: []
         }
         return await this.runLoop()
@@ -118,6 +119,7 @@ export class NativeRunner<T> extends BaseRunner<T> {
             throw new Error(`The native runner state must be instantiated first`)
         }
         return await this.runnerConfig.flowControl.composeMessages({
+            firstUserQuery: this.nativeRunnerState.firstUserQuery,
             history: this.nativeRunnerState.historicalMessages,
             persona: this.nativeRunnerState.currentPersona,
             state: this.nativeRunnerState.currentState
