@@ -1,5 +1,8 @@
-import type { z } from "zod";
+import { z } from "zod";
 import type { Message, Persona, RunnerConfig, Tool } from "./model.js";
+
+// Reserved name of the built-in tool through which the model changes persona.
+export const SWITCH_PERSONA = "switch_persona";
 
 // Builds a Tool, typing the params of `run` from the zod schema.
 export function generateTool<TState, TSchema extends z.ZodTypeAny>(
@@ -9,6 +12,30 @@ export function generateTool<TState, TSchema extends z.ZodTypeAny>(
   run: (params: z.infer<TSchema>, state: TState) => Promise<TState>,
 ): Tool<TState, TSchema> {
   return { name, description, schema, run };
+}
+
+// Builds the switch tool, listing each target's shortDescription so the model can choose.
+async function generateSwitchPersonaTool<TState>(
+  targets: Persona<TState>[],
+  state: TState,
+  onSwitch: (target: Persona<TState>) => void,
+): Promise<Tool<TState>> {
+  const lines = await Promise.all(
+    targets.map(async p => `- ${p.name}: ${await p.shortDescription(state)}`),
+  );
+  const schema = z.object({ persona: z.enum(targets.map(p => p.name)) });
+
+  return generateTool(
+    SWITCH_PERSONA,
+    `Switch to another persona:\n${lines.join("\n")}`,
+    schema,
+    async (params, state: TState) => {
+      // The runner passes the model's args through unchecked, so check them here.
+      const { persona } = schema.parse(params);
+      onSwitch(targets.find(p => p.name === persona)!);
+      return state;
+    },
+  );
 }
 
 export abstract class BaseRunner<T> {
@@ -22,6 +49,19 @@ export abstract class BaseRunner<T> {
     return this.runnerConfig.personas.find(x => x.name == personaName)
   }
 
+  // The persona's own tools, plus the switch tool when there is another persona to switch to.
+  protected async getAvailableTools(
+    persona: Persona<T>,
+    state: T,
+    onSwitch: (target: Persona<T>) => void,
+  ): Promise<Tool<T>[]> {
+    const targets = this.runnerConfig.personas.filter(x => x.name != persona.name)
+    if(targets.length == 0){
+      return persona.tools
+    }
+    return [...persona.tools, await generateSwitchPersonaTool(targets, state, onSwitch)]
+  }
+
   abstract run(personaName: string, initialState: T, firstUserQuery: string): Promise<T>
 }
 
@@ -29,6 +69,9 @@ function validateConfig<T>(cfg: RunnerConfig<T>) {
   cfg.personas.forEach(p => {
     if(!cfg.llModelsByPersona[p.name]){
       throw new Error(`The '${p.name}' is not assigned to any LLModel`)
+    }
+    if(p.tools.some(t => t.name == SWITCH_PERSONA)){
+      throw new Error(`The '${p.name}' has a tool named '${SWITCH_PERSONA}', which is reserved`)
     }
   })
 }

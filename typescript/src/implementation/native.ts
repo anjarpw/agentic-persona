@@ -48,16 +48,12 @@ export class NativeRunner<T> extends BaseRunner<T> {
             state: this.nativeRunnerState.currentState,
         })
     }
-    async invokeTools(refinedReply: AssistantMessage): Promise<ToolMessage[]> {
+    async invokeTools(refinedReply: AssistantMessage, tools: Tool<T>[]): Promise<ToolMessage[]> {
         if(!this.nativeRunnerState){
             throw new Error(`The native runner state must be instantiated first`)
         }
         const toolCalls = refinedReply.toolCalls
-        const persona = this.getPersona(refinedReply.persona)
-        if(!persona){
-            throw new Error(`The '${refinedReply.persona}' is not found`)
-        }
-        const toolByName = toDict<Tool<T, any>>(persona.tools, (p: Tool<T>) => p.name)
+        const toolByName = toDict<Tool<T, any>>(tools, (p: Tool<T>) => p.name)
         const messages: ToolMessage[] = []
         for(const tc of toolCalls){
             const tool = toolByName[tc.name]
@@ -104,7 +100,7 @@ export class NativeRunner<T> extends BaseRunner<T> {
             toolCalls: newToolCalls
         }    
     }
-    async invokeLlm(messagesForLlm: Message[]): Promise<AssistantMessage> {
+    async invokeLlm(messagesForLlm: Message[], tools: Tool<T>[]): Promise<AssistantMessage> {
         if(!this.nativeRunnerState){
             throw new Error(`The native runner state must be instantiated first`)
         }
@@ -112,7 +108,10 @@ export class NativeRunner<T> extends BaseRunner<T> {
         if(!model){
             throw new Error(`LLModel for '${this.nativeRunnerState?.currentPersona.name}' cannot be found`)
         }
-        return model.invoke(messagesForLlm, this.nativeRunnerState.currentPersona.tools)
+        const persona = this.nativeRunnerState.currentPersona.name
+        const reply = await model.invoke(messagesForLlm, tools)
+        // The model wrapper can't know which persona is active, so stamp it here.
+        return { ...reply, persona }
     }
     async composeMessagesForLlm(): Promise<Message[]> {
         if(!this.nativeRunnerState){
@@ -130,12 +129,16 @@ export class NativeRunner<T> extends BaseRunner<T> {
         if(!this.nativeRunnerState){
             throw new Error(`The native runner state must be instantiated first`)
         }
+        const runnerState = this.nativeRunnerState
         let repeatingCondition = () => true
         while(repeatingCondition()){
             // compose messages
             let composedPersona = this.nativeRunnerState.currentPersona
+            const tools = await this.getAvailableTools(composedPersona, runnerState.currentState, (target) => {
+                runnerState.currentPersona = target
+            })
             const llmMessages: Message[] = await this.composeMessagesForLlm()
-            const reply: AssistantMessage = await this.invokeLlm(llmMessages)
+            const reply: AssistantMessage = await this.invokeLlm(llmMessages, tools)
             if(this.runnerConfig.isTerminatingCondition(reply.toolCalls, this.nativeRunnerState.currentState)){
                 break
             }
@@ -143,7 +146,7 @@ export class NativeRunner<T> extends BaseRunner<T> {
                 throw new Error("reply's role is not assistant")
             }
             const refinedReply = await this.refineReply(reply)
-            const invokedMessages: Message[] = await this.invokeTools(refinedReply)
+            const invokedMessages: Message[] = await this.invokeTools(refinedReply, tools)
             this.updateMessageHistory(composedPersona, llmMessages, [refinedReply, ...invokedMessages])
         }
         return this.nativeRunnerState.currentState
